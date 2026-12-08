@@ -169,3 +169,14 @@ test('坏掉的整树礼包不会让页面崩溃', async () => {
   const { code } = await encodeTreePackage({ greeting: 'x', photos: [photo(9)] });
   assert.equal(await decodeTreePackage(code.slice(0, code.length - 40)), null);
 });
+
+test('整树礼包超限时丢最早的照片，保留最新装饰', async () => {
+  const photos = Array.from({ length: 6 }, (_, i) => photo(100 + i, 42000));
+  const { code, droppedPhotos } = await encodeTreePackage({ greeting: 'g', themeId: 't', photos });
+  assert.ok(droppedPhotos > 0);
+  const tree = await decodeTreePackage(code);
+  const kept = tree.photos.map((p) => p.url);
+  assert.equal(kept.length, 6 - droppedPhotos);
+  // 最后一张（最新装饰）必须还在
+  assert.equal(kept.at(-1), photos.at(-1));
+});

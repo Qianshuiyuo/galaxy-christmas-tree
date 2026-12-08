@@ -30,13 +30,14 @@ const DEFAULT_BLESSING = {
 export class Controls {
   constructor({
     experience, handController, photoStore, sharedTree, sound = null, onOpeningPlaybackChange,
-    shareId = null, incomingReplyCode = null,
+    shareId = null, incomingReplyCode = null, treePackage = false,
   }) {
     this.experience = experience;
     this.handController = handController;
     this.photoStore = photoStore;
     this.sound = sound;
     this.shared = Boolean(sharedTree);
+    this.treePackage = Boolean(treePackage);
     this.openingPlaying = false;
     this.onOpeningPlaybackChange = onOpeningPlaybackChange;
 
@@ -107,6 +108,14 @@ export class Controls {
     this.btnBlessingReset = document.getElementById('btn-blessing-reset');
     this.btnBlessingCancel = document.getElementById('btn-blessing-cancel');
 
+    if (!sharedTree) {
+      try {
+        const savedTheme = localStorage.getItem('galaxy_tree_theme');
+        if (savedTheme) this.experience.setTheme(savedTheme);
+      } catch {
+        /* 忽略存储异常 */
+      }
+    }
     this.blessing = sharedTree ? sharedTree.blessing : this._loadBlessing();
     this._preloadBlessingFonts(this.blessing);
 
@@ -151,16 +160,23 @@ export class Controls {
       }));
     }
 
-    this._initGreetingFlow({ shareId, incomingReplyCode });
+    this._initGreetingFlow({ shareId, incomingReplyCode, sharedTree });
     this.setToolbarHidden(true);
   }
 
   /** 好友贴照片写祝福 → 生成回帖链接；树主收到后合并到本地树。 */
-  _initGreetingFlow({ shareId, incomingReplyCode }) {
+  _initGreetingFlow({ shareId, incomingReplyCode, sharedTree }) {
     this.greetingWall = new GreetingWall();
     this.greetingFlow = new GreetingFlow({
       shared: this.shared,
       shareId,
+      treePackage: this.treePackage,
+      getTree: () => ({
+        greeting: this.savedGreeting,
+        blessing: this.blessing,
+        themeId: this.experience.themeId,
+        photos: this.experience.photoWall.items.map((photo) => photo.dataUrl),
+      }),
       photoStore: this.photoStore,
       photoWall: this.experience.photoWall,
       wall: this.greetingWall,
@@ -175,15 +191,34 @@ export class Controls {
     const badge = document.getElementById('greeting-badge');
 
     if (this.shared) {
-      contribute?.classList.remove('hidden');
       const fab = document.getElementById('btn-contribute-float');
+      const decorate = this.treePackage;
+      if (decorate) {
+        const label = fab?.lastElementChild;
+        if (label) label.textContent = '再加点装饰';
+        if (contribute) {
+          contribute.textContent = '再加点装饰';
+          contribute.classList.remove('hidden');
+        }
+      } else {
+        contribute?.classList.remove('hidden');
+      }
       fab?.classList.remove('hidden');
       const openContribute = () => {
         this.setToolbarHidden(false);
-        this.greetingFlow.openContribute();
+        if (decorate) this.greetingFlow.openDecorate();
+        else this.greetingFlow.openContribute();
       };
       contribute?.addEventListener('click', openContribute);
       fab?.addEventListener('click', openContribute);
+
+      if (decorate && sharedTree) {
+        this.greetingFlow
+          .offerTree(sharedTree, {
+            onAccepted: () => window.setTimeout(() => location.reload(), 900),
+          })
+          .catch(() => {});
+      }
     } else {
       greetings?.classList.remove('hidden');
       greetings?.addEventListener('click', () => this.greetingFlow.openWall());
@@ -458,6 +493,11 @@ export class Controls {
       btn.dataset.themeId = id;
       btn.addEventListener('click', () => {
         this.experience.setTheme(id);
+        try {
+          localStorage.setItem('galaxy_tree_theme', id);
+        } catch {
+          /* 忽略 */
+        }
         this.applyThemeUI(id);
         this.sound?.playSfx('theme');
       });

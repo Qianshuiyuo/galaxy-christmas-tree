@@ -85,7 +85,8 @@ async function start() {
     !experience.introCompleted || Boolean(controls?.openingPlaying) || experience.photoFireworks.playing
   );
 
-  const photoStore = sharedTree ? null : new PhotoStore();
+  const treePackage = Boolean(sharedTree) && sharedId === null && Boolean(readTreeCode(location.href));
+  const photoStore = sharedTree && !treePackage ? null : new PhotoStore();
 
   const experience = new Experience(canvas, {
     onStatus: (info) => controls?.updateStatus(info),
@@ -161,6 +162,7 @@ async function start() {
     onOpeningPlaybackChange: syncPlayback,
     shareId: sharedId,
     incomingReplyCode: readReplyCode(location.href),
+    treePackage,
   });
 
   landscape = setupMobileLandscape(

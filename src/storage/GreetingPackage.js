@@ -213,7 +213,8 @@ export async function encodeTreePackage({ greeting = '', blessing = null, themeI
     const packed = await deflate(raw);
     code = packed ? `z${bytesToBase64Url(packed)}` : `r${bytesToBase64Url(raw)}`;
     if (code.length <= MAX_TREE_CODE || !list.length) break;
-    list.pop();
+    // 装饰链上越晚加的照片越重要，先丢最早的
+    list.shift();
   }
 
   return {

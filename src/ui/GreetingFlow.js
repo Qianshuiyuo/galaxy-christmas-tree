@@ -6,9 +6,11 @@ import {
   QR_MAX_CODE,
   decodeReply,
   encodeReply,
+  encodeTreePackage,
   readReplyCode,
   replyId,
   replyUrl,
+  treePackageUrl,
 } from '../storage/GreetingPackage.js';
 import { shareLink } from '../platform/native.js';
 
@@ -51,6 +53,8 @@ export class GreetingFlow {
     toast = () => {},
     refreshPhotos = () => {},
     baseUrl = globalThis.location?.href || '',
+    treePackage = false,
+    getTree = null,
   } = {}) {
     this.shared = shared;
     this.shareId = shareId;
@@ -61,6 +65,9 @@ export class GreetingFlow {
     this.toast = toast;
     this.refreshPhotos = refreshPhotos;
     this.baseUrl = baseUrl;
+    this.treePackage = treePackage;
+    this.getTree = getTree;
+    this.mode = 'reply';
 
     this.draft = { name: '', message: '', photos: [] };
     this.contributeModal = null;
@@ -71,14 +78,36 @@ export class GreetingFlow {
 
   /* ------------------------------- 访客编辑 ------------------------------- */
 
-  openContribute() {
+  openContribute(mode = 'reply') {
+    this.mode = mode === 'decorate' && this.treePackage ? 'decorate' : 'reply';
     const modal = this._ensureContribute();
+    this._syncMode();
     modal.classList.remove('hidden');
     modal.querySelector('#contribute-name')?.focus();
   }
 
+  /** 在别人的整树礼包上继续加装饰。 */
+  openDecorate() {
+    this.openContribute('decorate');
+  }
+
   closeContribute() {
     this.contributeModal?.classList.add('hidden');
+  }
+
+  _syncMode() {
+    if (!this.contributeModal) return;
+    const title = this.contributeModal.querySelector('#greeting-contribute-title');
+    const note = this.contributeModal.querySelector('#contribute-note');
+    const generate = this.contributeModal.querySelector('#contribute-generate');
+    const decorate = this.mode === 'decorate';
+    if (title) title.textContent = decorate ? '再给这棵树加点装饰' : '给这棵树贴张照片、写句话';
+    if (note) {
+      note.textContent = decorate
+        ? '你的照片和祝福会和这棵树一起打包成一条新链接，发给 TA 就能看到装饰后的整棵树。'
+        : '照片和文字会打包进一条链接（或二维码），你发给 TA，TA 打开就能收下。全程不上传到任何服务器。';
+    }
+    if (generate) generate.textContent = decorate ? '生成装饰后的树' : '生成回帖';
   }
 
   _loadDraft() {
@@ -124,6 +153,7 @@ export class GreetingFlow {
     header.append(title, close);
 
     const note = el('p', '照片和文字会打包进一条链接（或二维码），你发给 TA，TA 打开就能收下。全程不上传到任何服务器。', 'photo-modal-tip');
+    note.id = 'contribute-note';
 
     const nameField = el('label', '', 'blessing-field');
     nameField.append(el('span', '你的署名'));
@@ -178,7 +208,7 @@ export class GreetingFlow {
     status.setAttribute('role', 'status');
 
     const result = el('div', '', 'greeting-result hidden');
-    const resultNote = el('p', '把这条链接发给 TA，TA 打开就能收下你的照片和祝福：', 'photo-modal-tip');
+    const resultNote = el('p', '把这条链接发给 TA，TA 打开就能收下你的照片和祝福：', 'photo-modal-tip greeting-result-note');
     const linkField = el('input', '', 'blessing-input tree-share-link');
     linkField.readOnly = true;
     linkField.setAttribute('aria-label', '回帖链接');
@@ -229,6 +259,7 @@ export class GreetingFlow {
         generate.textContent = '重新生成';
       }
     }, 'tool-btn active');
+    generate.id = 'contribute-generate';
     footer.append(generate);
 
     card.append(header, note, nameField, msgField, photoBar, grid, status, footer, result);
@@ -292,20 +323,62 @@ export class GreetingFlow {
       return;
     }
 
-    const { code, droppedPhotos, qrFriendly } = await encodeReply({
-      shareId: this.shareId || '',
-      name: this.draft.name,
-      message: this.draft.message,
-      photos: this.draft.photos,
-    });
+    const decorate = this.mode === 'decorate';
+    let code;
+    let droppedPhotos = 0;
+    let qrFriendly = false;
+    let photoCount = this.draft.photos.length;
 
-    const url = replyUrl(code, this.baseUrl);
+    if (decorate) {
+      // 把这棵树原有的内容 + 这次新加的照片与祝福，合成一棵新的树
+      const base = this.getTree?.() || { greeting: '', blessing: null, themeId: '', photos: [] };
+      const mergedPhotos = [...(base.photos || []), ...this.draft.photos];
+      const blessing = base.blessing
+        ? { ...base.blessing, lines: [...(base.blessing.lines || [])] }
+        : { to: '', lines: [], sender: '', fireworkText: '' };
+      if (this.draft.message) {
+        const line = this.draft.name ? `${this.draft.name}：${this.draft.message}` : this.draft.message;
+        blessing.lines = [...blessing.lines, line].slice(-8);
+        if (!blessing.sender && this.draft.name) blessing.sender = this.draft.name;
+      }
+      const packed = await encodeTreePackage({
+        greeting: base.greeting,
+        blessing,
+        themeId: base.themeId,
+        photos: mergedPhotos,
+      });
+      code = packed.code;
+      droppedPhotos = packed.droppedPhotos;
+      qrFriendly = packed.qrFriendly;
+      photoCount = mergedPhotos.length - droppedPhotos;
+    } else {
+      const packed = await encodeReply({
+        shareId: this.shareId || '',
+        name: this.draft.name,
+        message: this.draft.message,
+        photos: this.draft.photos,
+      });
+      code = packed.code;
+      droppedPhotos = packed.droppedPhotos;
+      qrFriendly = packed.qrFriendly;
+      photoCount = this.draft.photos.length - droppedPhotos;
+    }
+
+    const url = decorate ? treePackageUrl(code, this.baseUrl) : replyUrl(code, this.baseUrl);
     linkField.value = url;
     result.classList.remove('hidden');
     status.classList.remove('hidden');
-    status.textContent = droppedPhotos
-      ? `照片太多放不下，已自动保留前 ${this.draft.photos.length - droppedPhotos} 张`
-      : '回帖已生成';
+    const resultNote = result.querySelector('.greeting-result-note');
+    if (resultNote) {
+      resultNote.textContent = decorate
+        ? '把这棵装饰好的树发给 TA，TA 打开就能看到你们一起挂上去的照片：'
+        : '把这条链接发给 TA，TA 打开就能收下你的照片和祝福：';
+    }
+    if (droppedPhotos > 0) {
+      status.textContent = `照片有 ${droppedPhotos} 张放不下，已保留 ${photoCount} 张（越新的越优先）`;
+    } else {
+      status.textContent = decorate ? '已生成装饰后的整棵树' : '回帖已生成';
+    }
 
     // 自己的照片也挂到当前树上，所见即所送（只影响本机画面）
     if (this.photoWall && this.draft.photos.length) {
@@ -313,7 +386,7 @@ export class GreetingFlow {
         try {
           this.photoWall.addPhoto({ id: `draft-${index}-${dataUrl.length}`, dataUrl });
         } catch {
-          /* 挂件失败不影响回帖生成 */
+          /* 挂件失败不影响生成 */
         }
       });
       this.refreshPhotos?.();
@@ -327,7 +400,7 @@ export class GreetingFlow {
           margin: 1,
           color: { dark: '#f8d47b', light: '#0b0712' },
         });
-        qrTip.textContent = '让 TA 扫这个码';
+        qrTip.textContent = decorate ? '让 TA 扫这个码看装饰后的树' : '让 TA 扫这个码';
       } catch {
         qrWrap.classList.add('hidden');
       }
@@ -393,6 +466,64 @@ export class GreetingFlow {
     return true;
   }
 
+  /** 打开好友送来的整棵树时，给树主一个「收下」的入口。 */
+  async offerTree(tree, { onAccepted = null } = {}) {
+    if (!tree) return false;
+    const card = this._ensureIncomingCard();
+    card.innerHTML = '';
+    card.append(el('strong', `这也是圣诞树 · ${tree.photos?.length || 0} 张照片`));
+    card.append(el('p', tree.greeting || 'Merry Christmas', 'greeting-incoming-text'));
+    const lines = (tree.blessing?.lines || []).slice(-2).filter(Boolean);
+    if (lines.length) card.append(el('p', lines.join(' / '), 'greeting-incoming-text'));
+    if (tree.photos?.length) {
+      const strip = el('div', '', 'greeting-incoming-photos');
+      for (const photo of tree.photos.slice(0, 6)) {
+        const img = el('img');
+        img.src = photo.url || photo.dataUrl;
+        img.alt = '树上的照片';
+        strip.append(img);
+      }
+      card.append(strip);
+    }
+    const actions = el('div', '', 'greeting-incoming-actions');
+    actions.append(button('收下这棵树', async () => {
+      const result = await this.acceptTree(tree);
+      card.classList.add('hidden');
+      if (result) {
+        this.toast(`已收下这棵树 · ${result.photos} 张照片存到本机`, 3200);
+        if (onAccepted) onAccepted(result);
+      }
+    }, 'tool-btn active'));
+    actions.append(button('先看看', () => card.classList.add('hidden')));
+    card.append(actions);
+    card.classList.remove('hidden');
+    return true;
+  }
+
+  /** 收下好友装饰过的整棵树：照片入库，祝福语与主题一起接管。 */
+  async acceptTree(tree) {
+    if (!tree) return false;
+    await this.photoStore?.init?.();
+    let saved = 0;
+    for (const [index, dataUrl] of (tree.photos || []).entries()) {
+      try {
+        await this.photoStore?.add({ id: `tree-${Date.now()}-${index}`, dataUrl });
+        saved += 1;
+      } catch {
+        /* 单张失败继续 */
+      }
+    }
+    try {
+      if (tree.greeting) localStorage.setItem('galaxy_tree_greeting', tree.greeting);
+      if (tree.blessing) localStorage.setItem('galaxy_tree_blessing', JSON.stringify(tree.blessing));
+      if (tree.themeId) localStorage.setItem('galaxy_tree_theme', tree.themeId);
+    } catch {
+      this.toast('本地存储写入失败，可能空间已满');
+    }
+    this._clearReplyFromUrl();
+    return { photos: saved };
+  }
+
   /** 把回帖内容合并进本地的树：照片进相册与 3D 挂件，文字进祝福墙。 */
   async accept(reply, id) {
     const photoData = [];
@@ -442,7 +573,7 @@ export class GreetingFlow {
       url.hash = '';
       url.searchParams.delete('reply');
       url.searchParams.delete('c');
-      history.replaceState(null, '', url.href);
+      globalThis.history?.replaceState(null, '', url.href);
     } catch {
       /* 忽略 */
     }

@@ -33,6 +33,7 @@ function useDom(url) {
   setGlobal('localStorage', dom.window.localStorage);
   setGlobal('navigator', dom.window.navigator);
   setGlobal('location', dom.window.location);
+  setGlobal('history', dom.window.history);
   return dom;
 }
 
@@ -145,4 +146,83 @@ test('同一份回帖重复打开会被识别为已收下', { skip }, async () =
   assert.equal(wall.count(), 1);
   assert.equal(await flow.offerIncoming(code), false);
   assert.match(messages.at(-1), /已经收下过/);
+});
+test('好友在别人的树上加装饰，生成的是包含原树的整棵树', { skip }, async () => {
+  const dom = useDom('https://example.com/galaxy-christmas-tree/#tree=seed');
+  const { GreetingFlow } = await import('../src/ui/GreetingFlow.js');
+  const { decodeTreePackage, readTreeCode } = await import('../src/storage/GreetingPackage.js');
+
+  const originPhoto = 'data:image/jpeg;base64,' + 'T1JJR0lO'.repeat(30);
+  const flow = new GreetingFlow({
+    shared: true,
+    treePackage: true,
+    photoStore: null,
+    photoWall: null,
+    wall: new GreetingWall(dom.window.localStorage),
+    normalizePhoto: async () => ({ dataUrl: PHOTO }),
+    toast: () => {},
+    baseUrl: dom.window.location.href,
+    getTree: () => ({
+      greeting: '圣诞快乐',
+      blessing: { to: 'TO: 老朋友', lines: ['愿你所求皆如愿'], sender: '树主', fireworkText: '' },
+      themeId: 'classic',
+      photos: [originPhoto],
+    }),
+  });
+
+  flow.openDecorate();
+  const modal = document.getElementById('greeting-contribute');
+  assert.equal(modal.querySelector('#contribute-generate').textContent, '生成装饰后的树');
+  assert.match(modal.querySelector("#greeting-contribute-title").textContent, /加点装饰/);
+
+  document.getElementById('contribute-name').value = '阿明';
+  document.getElementById('contribute-message').value = '我也挂一张';
+  flow.draft.photos.push(PHOTO);
+
+  await modal.querySelector('#contribute-generate').click();
+  await new Promise((r) => setTimeout(r, 40));
+
+  const link = modal.querySelector('.tree-share-link').value;
+  const tree = await decodeTreePackage(readTreeCode(link));
+  assert.ok(tree, '应该生成可解码的整树礼包');
+  assert.equal(tree.greeting, '圣诞快乐');
+  assert.equal(tree.themeId, 'classic');
+  assert.equal(tree.photos.length, 2, '原有照片 + 新照片都在');
+  assert.equal(tree.photos[0].url, originPhoto);
+  assert.equal(tree.blessing.sender, '树主');
+  assert.ok(tree.blessing.lines.some((line) => line.includes('阿明') && line.includes('我也挂一张')), '祝福里要带上这次留言');
+});
+
+test('树主收下装饰过的整棵树：照片入库、祝福接管', { skip }, async () => {
+  const dom = useDom('https://example.com/galaxy-christmas-tree/#tree=abc');
+  const { GreetingFlow } = await import('../src/ui/GreetingFlow.js');
+
+  const stored = [];
+  const flow = new GreetingFlow({
+    treePackage: true,
+    photoStore: { add: async (item) => stored.push(item) },
+    photoWall: { addPhoto: () => {} },
+    wall: new GreetingWall(dom.window.localStorage),
+    normalizePhoto: async () => ({ dataUrl: PHOTO }),
+    toast: () => {},
+    baseUrl: dom.window.location.href,
+  });
+
+  await flow.offerTree({
+    greeting: '一起过圣诞',
+    blessing: { to: 'TO: 你', lines: ['阿明：我也挂一张'], sender: '阿明' },
+    themeId: 'ice',
+    photos: [{ id: 'a', url: PHOTO }, { id: 'b', url: PHOTO + 'x' }],
+  });
+  const card = document.querySelector('.greeting-incoming');
+  assert.match(card.textContent, /2 张照片/);
+
+  await [...card.querySelectorAll('button')].find((b) => b.textContent === '收下这棵树').click();
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(stored.length, 2);
+  assert.equal(dom.window.localStorage.getItem('galaxy_tree_greeting'), '一起过圣诞');
+  assert.equal(dom.window.localStorage.getItem('galaxy_tree_theme'), 'ice');
+  assert.match(dom.window.localStorage.getItem('galaxy_tree_blessing'), /阿明/);
+  assert.equal(dom.window.location.hash, '', '收下后应清掉 hash');
 });
