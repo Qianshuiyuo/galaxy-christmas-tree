@@ -219,7 +219,16 @@ export class GreetingFlow {
     result.append(resultNote, linkField, actions, qrWrap);
 
     const footer = el('div', '', 'photo-modal-actions');
-    const generate = button('生成回帖', async () => this._generate(status, result, linkField, qrWrap, qrCanvas, qrTip), 'tool-btn active');
+    const generate = button('生成回帖', async () => {
+      generate.disabled = true;
+      generate.textContent = '正在打包…';
+      try {
+        await this._generate(status, result, linkField, qrWrap, qrCanvas, qrTip);
+      } finally {
+        generate.disabled = false;
+        generate.textContent = '重新生成';
+      }
+    }, 'tool-btn active');
     footer.append(generate);
 
     card.append(header, note, nameField, msgField, photoBar, grid, status, footer, result);
@@ -297,6 +306,18 @@ export class GreetingFlow {
     status.textContent = droppedPhotos
       ? `照片太多放不下，已自动保留前 ${this.draft.photos.length - droppedPhotos} 张`
       : '回帖已生成';
+
+    // 自己的照片也挂到当前树上，所见即所送（只影响本机画面）
+    if (this.photoWall && this.draft.photos.length) {
+      this.draft.photos.forEach((dataUrl, index) => {
+        try {
+          this.photoWall.addPhoto({ id: `draft-${index}-${dataUrl.length}`, dataUrl });
+        } catch {
+          /* 挂件失败不影响回帖生成 */
+        }
+      });
+      this.refreshPhotos?.();
+    }
 
     if (qrFriendly) {
       qrWrap.classList.remove('hidden');
