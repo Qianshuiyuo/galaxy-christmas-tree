@@ -26,4 +26,10 @@ git push
 | `android.yml` | 云端出 `app-debug.apk`（可直接安装）与未签名 release APK |
 | `ios.yml` | macOS runner 出未签名 IPA（Sideloadly / AltStore 侧载） |
 
-在启用 `pages.yml` 之前，站点通过 `gh-pages` 分支发布（每次改代码需重新推送该分支）。
+在启用 `pages.yml` 之前，站点通过 `gh-pages` 分支发布。改完代码执行：
+
+```bash
+bash ci/deploy-pages.sh
+```
+
+会重新构建并把 `dist/` 推到 `gh-pages`，约 1 分钟后生效。
