@@ -7,6 +7,7 @@ import { SoundEngine } from './audio/SoundEngine.js';
 import { PhotoStore } from './storage/PhotoStore.js';
 import { readTreeShare, treeShareUrl } from './storage/TreeShare.js';
 import { initPlatform } from './platform/native.js';
+import { decodeTreePackage, readReplyCode, readTreeCode } from './storage/GreetingPackage.js';
 import { registerServiceWorker } from './pwa/register.js';
 
 const canvas = document.getElementById('scene');
@@ -69,11 +70,13 @@ async function start() {
   }
   document.addEventListener('visibilitychange', () => sound.setPageHidden(document.hidden));
 
-  if (sharedId !== null) {
+  const treeCode = sharedId === null ? readTreeCode(location.href) : null;
+  if (sharedId !== null || treeCode) {
     errorTitle.textContent = '正在打开圣诞树分享';
     errorText.textContent = '正在读取照片和祝福…';
     errorOverlay.classList.remove('hidden');
-    sharedTree = await readTreeShare(sharedId);
+    sharedTree = treeCode ? await decodeTreePackage(treeCode) : await readTreeShare(sharedId);
+    if (!sharedTree) throw new Error('这条分享链接不完整，可能被聊天软件截断了，请让好友重新发送');
     errorOverlay.classList.add('hidden');
   }
   let controls = null;
@@ -156,6 +159,8 @@ async function start() {
     sharedTree,
     sound,
     onOpeningPlaybackChange: syncPlayback,
+    shareId: sharedId,
+    incomingReplyCode: readReplyCode(location.href),
   });
 
   landscape = setupMobileLandscape(

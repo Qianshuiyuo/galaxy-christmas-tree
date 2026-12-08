@@ -1,6 +1,7 @@
 import {
-  MAX_SHARE_PHOTOS, createTreeShare, requestTreeShare, treeShareIdentity, treeShareUrl,
+  MAX_SHARE_PHOTOS, createTreeShare, requestTreeShare, shrinkTreePhoto, treeShareIdentity, treeShareUrl,
 } from '../storage/TreeShare.js';
+import { encodeTreePackage, decodeTreePackage, treePackageUrl } from '../storage/GreetingPackage.js';
 import { renderTreeSharePoster } from './TreeSharePoster.js';
 import { isNative, saveImageToGallery, shareLink } from '../platform/native.js';
 
@@ -180,7 +181,27 @@ export class TreeShareDialog {
           treeCanvas,
         });
       } catch (error) {
-        this.status.textContent = error.message;
+        // 云端分享服务不可用（限流 / 下线 / 断网）时，改用不依赖服务器的离线礼包
+        this.status.textContent = '云端分享暂时不可用，正在改用离线礼包…';
+        try {
+          const packed = [];
+          for (const src of photos) {
+            try {
+              packed.push(await shrinkTreePhoto(src));
+            } catch {
+              /* 单张跳过 */
+            }
+          }
+          const { code, acceptedPhotos } = await encodeTreePackage({
+            greeting: tree.greeting,
+            blessing: tree.blessing,
+            themeId: tree.themeId,
+            photos: packed,
+          });
+          this.showLocalLink(code, acceptedPhotos, photos.length);
+        } catch (fallbackError) {
+          this.status.textContent = error.message || fallbackError.message;
+        }
       } finally {
         this.closeButton.disabled = sharerInput.disabled = false;
         choices.forEach((choice) => { choice.disabled = false; });
@@ -207,6 +228,48 @@ export class TreeShareDialog {
       this.content.append(note, sharerField, actions);
     }
     update();
+  }
+
+  /** 离线礼包：整棵树塞进链接，分享服务挂了也能发给别人。 */
+  showLocalLink(code, acceptedPhotos, totalPhotos) {
+    this.open('离线礼包分享');
+    const url = treePackageUrl(code);
+    const note = element(
+      'p',
+      acceptedPhotos < totalPhotos
+        ? `照片较多，已保留前 ${acceptedPhotos} 张。这条链接不依赖服务器，长期有效；链接偏长，请用「复制 / 分享」发送，不要手动改字。`
+        : '这条链接自带你选的祝福和照片，不依赖服务器，长期有效。链接偏长，请用「复制 / 分享」发送。',
+      'photo-modal-tip'
+    );
+    const field = element('input', '', 'blessing-input tree-share-link');
+    field.readOnly = true;
+    field.value = url;
+    field.setAttribute('aria-label', '离线礼包链接');
+    field.addEventListener('focus', () => field.select());
+    const actions = element('div', '', 'photo-modal-actions');
+    actions.append(button('复制链接', async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        this.status.textContent = '链接已复制，发给好友就能打开';
+      } catch {
+        field.focus();
+        field.select();
+        this.status.textContent = '请长按选中链接后复制';
+      }
+    }, 'tool-btn active'), button('直接分享', async () => {
+      const shared = await shareLink({ url, title: '我的圣诞树', text: '打开这棵星河圣诞树' });
+      if (!shared) {
+        field.focus();
+        field.select();
+        this.status.textContent = '当前环境不支持系统分享，请复制上面的链接';
+      }
+    }));
+    this.content.append(note, field, actions);
+    decodeTreePackage(code).then((tree) => {
+      if (!tree) return;
+      const info = element('p', `包含 ${tree.photos.length} 张照片 · 主题 ${tree.themeId || '默认'}`, 'photo-modal-tip');
+      this.content.append(info);
+    });
   }
 
   async showLink(shareId, meta = {}) {

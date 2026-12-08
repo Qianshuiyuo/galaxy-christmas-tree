@@ -2,6 +2,8 @@ import { THEMES, THEME_ORDER } from '../config/themes.js';
 import { normalizeImageFile } from '../storage/PhotoStore.js';
 import { MAX_SHARE_PHOTOS, treeShareUrl } from '../storage/TreeShare.js';
 import { TreeShareDialog } from './TreeShareDialog.js';
+import { GreetingFlow } from './GreetingFlow.js';
+import { GreetingWall } from '../storage/GreetingWall.js';
 import { BlessingFinale } from './BlessingFinale.js';
 import {
   getFullscreenElement,
@@ -26,7 +28,10 @@ const DEFAULT_BLESSING = {
 };
 
 export class Controls {
-  constructor({ experience, handController, photoStore, sharedTree, sound = null, onOpeningPlaybackChange }) {
+  constructor({
+    experience, handController, photoStore, sharedTree, sound = null, onOpeningPlaybackChange,
+    shareId = null, incomingReplyCode = null,
+  }) {
     this.experience = experience;
     this.handController = handController;
     this.photoStore = photoStore;
@@ -146,7 +151,48 @@ export class Controls {
       }));
     }
 
+    this._initGreetingFlow({ shareId, incomingReplyCode });
     this.setToolbarHidden(true);
+  }
+
+  /** 好友贴照片写祝福 → 生成回帖链接；树主收到后合并到本地树。 */
+  _initGreetingFlow({ shareId, incomingReplyCode }) {
+    this.greetingWall = new GreetingWall();
+    this.greetingFlow = new GreetingFlow({
+      shared: this.shared,
+      shareId,
+      photoStore: this.photoStore,
+      photoWall: this.experience.photoWall,
+      wall: this.greetingWall,
+      normalizePhoto: normalizeImageFile,
+      toast: (message, duration) => this._showToast?.(message, duration),
+      refreshPhotos: () => this.refreshPhotoUI(),
+      baseUrl: location.href,
+    });
+
+    const contribute = document.getElementById('btn-contribute');
+    const greetings = document.getElementById('btn-greetings');
+    const badge = document.getElementById('greeting-badge');
+
+    if (this.shared) {
+      contribute?.classList.remove('hidden');
+      const fab = document.getElementById('btn-contribute-float');
+      fab?.classList.remove('hidden');
+      const openContribute = () => {
+        this.setToolbarHidden(false);
+        this.greetingFlow.openContribute();
+      };
+      contribute?.addEventListener('click', openContribute);
+      fab?.addEventListener('click', openContribute);
+    } else {
+      greetings?.classList.remove('hidden');
+      greetings?.addEventListener('click', () => this.greetingFlow.openWall());
+      this.greetingFlow.setBadge(badge);
+    }
+
+    if (incomingReplyCode) {
+      this.greetingFlow.offerIncoming(incomingReplyCode).catch(() => {});
+    }
   }
 
   _loadBlessing() {

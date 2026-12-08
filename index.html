@@ -76,6 +76,12 @@
       <span id="photo-badge" class="photo-badge hidden">0</span>
     </button>
     <button id="btn-blessing" class="tool-btn" title="编辑开场结束后的祝福文字" aria-label="编辑祝福文字">祝福</button>
+    <button id="btn-contribute" class="tool-btn hidden" type="button" title="贴照片、写祝福送给树主"
+      aria-label="贴照片写祝福">贴照片 · 写祝福</button>
+    <button id="btn-greetings" class="tool-btn hidden" type="button" title="查看收到的祝福" aria-label="查看收到的祝福">
+      <span>祝福墙</span>
+      <span id="greeting-badge" class="photo-badge hidden">0</span>
+    </button>
     <a id="make-own-tree" class="tool-btn hidden">制作我的圣诞树</a>
 
     <button id="btn-reset" class="tool-btn" title="重置视角 (R)" aria-label="重置相机视角">重置</button>
@@ -166,6 +172,11 @@
   </aside>
 
   <input id="photo-input" type="file" accept="image/*" multiple class="hidden" />
+
+  <button id="btn-contribute-float" class="contribute-fab hidden" type="button">
+    <span aria-hidden="true">✍️</span>
+    <span>贴照片 · 写祝福</span>
+  </button>
 
   <div id="photo-modal" class="photo-modal hidden" role="dialog" aria-modal="true" aria-labelledby="photo-modal-title">
     <div class="photo-modal-card">

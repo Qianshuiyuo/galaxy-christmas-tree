@@ -185,7 +185,7 @@ async function bootBackButton() {
       if (handler() === true) return;
     }
     const closable = document.querySelector(
-      '#photo-modal:not(.hidden) #btn-photo-close, #blessing-modal:not(.hidden) #btn-blessing-close, #tree-share-dialog[open] #tree-share-close'
+      '#photo-modal:not(.hidden) #btn-photo-close, #blessing-modal:not(.hidden) #btn-blessing-close, #tree-share-dialog[open] #tree-share-close, #greeting-contribute:not(.hidden) .cam-close, #greeting-wall:not(.hidden) .cam-close'
     );
     if (closable) {
       closable.click();

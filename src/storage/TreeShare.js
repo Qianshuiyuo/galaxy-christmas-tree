@@ -76,6 +76,13 @@ export async function readTreeShare(shareId, { request = requestTreeShare } = {}
   return snapshot;
 }
 
+/** 把任意大小的照片压成适合塞进链接的小图（离线礼包用）。 */
+export async function shrinkTreePhoto(url, { maxSide = 200, quality = 0.55, maxBytes = 12 * 1024 } = {}) {
+  const source = await (await fetch(url)).blob();
+  const { dataUrl } = await normalizeImageFile(source, { maxSide, quality, maxBytes });
+  return dataUrl;
+}
+
 async function compressTreePhoto(url) {
   const source = await (await fetch(url)).blob();
   const { dataUrl } = await normalizeImageFile(source, {
