@@ -90,9 +90,13 @@ test('全是空白或空照片的载荷不算有效回帖', async () => {
   assert.equal(await decodeReply(code), null);
 });
 
-test('回帖链接用 hash 承载，不污染查询参数', async () => {
-  const url = replyUrl('zABC123', 'https://example.com/tree/?s=share-1#x');
-  assert.equal(url, 'https://example.com/tree/#reply=zABC123');
+test('短回帖走查询参数（刷新不丢），长回帖退回 hash（避免 414）', () => {
+  const short = replyUrl('zABC123', 'https://example.com/tree/?s=share-1#x');
+  assert.equal(short, 'https://example.com/tree/?reply=zABC123');
+
+  const long = replyUrl('z' + 'A'.repeat(4000), 'https://example.com/tree/');
+  assert.match(long, /#reply=zA+$/);
+  assert.ok(!long.includes('?reply='));
 });
 
 test('能从各种形态的网址里取出回帖', () => {
@@ -155,11 +159,16 @@ test('整棵树可以打包成不依赖服务器的链接并还原', async () =>
   assert.ok(tree.photos[0].url.startsWith('data:image/jpeg;base64,'));
 });
 
-test('整树礼包链接同样走 hash，且能被解析回来', async () => {
+test('整树礼包：短码走查询参数、长码走 hash，都能解析回来', async () => {
   const { code } = await encodeTreePackage({ greeting: 'hi', themeId: 'ice', photos: [] });
-  const url = treePackageUrl(code, 'https://example.com/tree/?s=old#junk');
-  assert.match(url, /^https:\/\/example\.com\/tree\/#tree=/);
-  assert.equal(readTreeCode(url), code);
+  const short = treePackageUrl(code, 'https://example.com/tree/?s=old#junk');
+  assert.match(short, /^https:\/\/example\.com\/tree\/\?tree=/, '短码应放查询参数');
+  assert.equal(readTreeCode(short), code);
+
+  const long = treePackageUrl('z' + 'B'.repeat(4000), 'https://example.com/tree/');
+  assert.match(long, /#tree=zB+$/);
+  assert.equal(readTreeCode(long), 'z' + 'B'.repeat(4000));
+
   assert.equal(readTreeCode('https://example.com/tree/'), null);
 });
 

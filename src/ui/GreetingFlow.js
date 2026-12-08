@@ -573,6 +573,8 @@ export class GreetingFlow {
       url.hash = '';
       url.searchParams.delete('reply');
       url.searchParams.delete('c');
+      url.searchParams.delete('tree');
+      url.searchParams.delete('gift');
       globalThis.history?.replaceState(null, '', url.href);
     } catch {
       /* 忽略 */

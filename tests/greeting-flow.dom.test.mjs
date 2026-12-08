@@ -72,7 +72,7 @@ test('访客在分享页贴照片写祝福，能生成可被树主读回的回�
   await new Promise((resolve) => setTimeout(resolve, 40));
 
   const link = modal.querySelector('.tree-share-link').value;
-  assert.ok(link.startsWith('https://example.com/galaxy-christmas-tree/#reply='), '应当生成 hash 回帖链接');
+  assert.match(link, /^https:\/\/example\.com\/galaxy-christmas-tree\/[?#]reply=/, '应当生成可回传的回帖链接');
   assert.ok(!modal.querySelector('.greeting-result').classList.contains('hidden'), '应该显示回帖结果区');
 
   const reply = await decodeReply(readReplyCode(link));

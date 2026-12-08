@@ -139,6 +139,11 @@ export async function decodeReply(code) {
 export function readReplyCode(href) {
   try {
     const url = new URL(href);
+    // 优先看查询参数：短内容包括在 ?reply= 里，刷新/转发都不会丢
+    for (const key of ['reply', 'c']) {
+      const value = url.searchParams.get(key);
+      if (value) return value;
+    }
     const hash = url.hash.replace(/^#/, '');
     if (hash) {
       const params = new URLSearchParams(hash);
@@ -148,24 +153,25 @@ export function readReplyCode(href) {
       }
       if (/^[zr][A-Za-z0-9_-]{16,}$/.test(hash)) return hash;
     }
-    for (const key of ['reply', 'c']) {
-      const value = url.searchParams.get(key);
-      if (value) return value;
-    }
   } catch {
     /* 非法网址忽略 */
   }
   return null;
 }
 
+/** 短链接放查询参数（可被服务端接受、刷新不丢），长链接放 hash（不会 414）。 */
+export const QUERY_MAX_CODE = 1800;
+
 export function replyUrl(code, base = globalThis.location?.href || '') {
   try {
     const url = new URL(base);
     url.search = '';
-    url.hash = `reply=${code}`;
+    url.hash = '';
+    if (code.length <= QUERY_MAX_CODE) url.searchParams.set('reply', code);
+    else url.hash = `reply=${code}`;
     return url.href;
   } catch {
-    return `${base}#reply=${code}`;
+    return `${base}${code.length <= QUERY_MAX_CODE ? `?reply=${code}` : `#reply=${code}`}`;
   }
 }
 
@@ -258,6 +264,8 @@ export async function decodeTreePackage(code) {
 export function readTreeCode(href) {
   try {
     const url = new URL(href);
+    const fromQuery = url.searchParams.get('tree');
+    if (fromQuery) return fromQuery;
     const hash = url.hash.replace(/^#/, '');
     if (!hash) return null;
     const params = new URLSearchParams(hash);
@@ -271,9 +279,11 @@ export function treePackageUrl(code, base = globalThis.location?.href || '') {
   try {
     const url = new URL(base);
     url.search = '';
-    url.hash = `tree=${code}`;
+    url.hash = '';
+    if (code.length <= QUERY_MAX_CODE) url.searchParams.set('tree', code);
+    else url.hash = `tree=${code}`;
     return url.href;
   } catch {
-    return `${base}#tree=${code}`;
+    return `${base}${code.length <= QUERY_MAX_CODE ? `?tree=${code}` : `#tree=${code}`}`;
   }
 }
