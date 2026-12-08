@@ -104,7 +104,7 @@ export class GreetingFlow {
     if (title) title.textContent = decorate ? '再给这棵树加点装饰' : '给这棵树贴张照片、写句话';
     if (note) {
       note.textContent = decorate
-        ? '你的照片和祝福会和这棵树一起打包成一条新链接，发给 TA 就能看到装饰后的整棵树。'
+        ? '这些照片只打包进链接发给 TA，不会存进你本机的相册；想留在自己树上，请用「照片 → 上传照片」。'
         : '照片和文字会打包进一条链接（或二维码），你发给 TA，TA 打开就能收下。全程不上传到任何服务器。';
     }
     if (generate) generate.textContent = decorate ? '生成装饰后的树' : '生成回帖';
@@ -507,7 +507,8 @@ export class GreetingFlow {
     let saved = 0;
     for (const [index, dataUrl] of (tree.photos || []).entries()) {
       try {
-        await this.photoStore?.add({ id: `tree-${Date.now()}-${index}`, dataUrl });
+        const ok = await this.photoStore?.add({ id: `tree-${Date.now()}-${index}`, dataUrl });
+        if (ok === false) continue;
         saved += 1;
       } catch {
         /* 单张失败继续 */
@@ -532,7 +533,8 @@ export class GreetingFlow {
       const item = { id: `gift-${id}-${index}`, dataUrl };
       index += 1;
       try {
-        await this.photoStore?.add(item);
+        const saved = await this.photoStore?.add(item);
+        if (saved === false) this.toast('照片没能存到本机，刷新后会消失', 3600);
         this.photoWall?.addPhoto(item);
         photoData.push(dataUrl);
       } catch {

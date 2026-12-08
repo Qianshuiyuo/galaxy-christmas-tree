@@ -633,6 +633,14 @@ export class Controls {
     this.refreshPhotoUI();
   }
 
+  _storageHint() {
+    const store = this.photoStore;
+    if (!store) return '';
+    if (store.persistent === 'fallback') return '照片保存在浏览器本地缓存（备用模式）';
+    if (store.persistent === false) return `⚠️ 本机存储不可用：${store.lastError || '浏览器限制'} · 照片退出后会丢失`;
+    return '';
+  }
+
   _setPhotoModalStatus(message) {
     if (!this.photoModalStatus) return;
     this.photoModalStatus.textContent = message || '';
@@ -715,7 +723,7 @@ export class Controls {
   }
 
   openPhotoModal() {
-    this._setPhotoModalStatus('');
+    this._setPhotoModalStatus(this._storageHint());
     this.refreshPhotoUI();
     this.photoModal.classList.remove('hidden');
   }
@@ -1020,6 +1028,7 @@ export class Controls {
       const accepted = files.slice(0, remaining);
       const skipped = files.length - accepted.length;
       let added = 0;
+      const unsaved = [];
       for (const file of accepted) {
         if (this.experience.photoWall.items.length >= MAX_SHARE_PHOTOS) break;
         try {
@@ -1028,19 +1037,26 @@ export class Controls {
             id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             ...normalized,
           };
-          await this.photoStore?.add(item);
+          const saved = await this.photoStore?.add(item);
+          if (saved === false) {
+            unsaved.push(this.photoStore?.lastError || '浏览器拒绝了本地存储');
+          }
           this.experience.photoWall.addPhoto(item);
           added++;
         } catch (err) {
           console.warn('Upload photo skipped:', err);
         }
       }
-      if (skipped > 0) {
+      if (unsaved.length) {
+        this._setPhotoModalStatus(
+          `⚠️ 有 ${unsaved.length} 张照片只存在于当前页面（${unsaved[0]}），刷新或退出后会消失。请换用 Chrome / Safari 打开，或先截图保存。`
+        );
+      } else if (skipped > 0) {
         this._setPhotoModalStatus(
           `每位用户最多上传 ${MAX_SHARE_PHOTOS} 张照片，已添加前 ${added} 张（超出 ${skipped} 张未导入）。`
         );
       } else {
-        this._setPhotoModalStatus('');
+        this._setPhotoModalStatus(`已保存到本机 · 共 ${this.experience.photoWall.items.length} 张`);
       }
       if (!this.experience.photoWall.visible) {
         this.experience.photoWall.setVisible(true);
