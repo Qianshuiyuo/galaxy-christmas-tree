@@ -633,6 +633,82 @@ export class Controls {
     this.refreshPhotoUI();
   }
 
+  /** 导出整棵树（照片 + 祝福 + 主题）成 JSON 文件，换设备或清缓存后可恢复。 */
+  async exportTree() {
+    const tree = {
+      app: 'galaxy-christmas-tree',
+      version: 1,
+      exportedAt: Date.now(),
+      greeting: this.savedGreeting,
+      blessing: this.blessing,
+      themeId: this.experience.themeId,
+      photos: this.experience.photoWall.items.map((photo) => ({ id: photo.id, dataUrl: photo.dataUrl })),
+    };
+    const blob = new Blob([JSON.stringify(tree)], { type: 'application/json' });
+    const filename = `galaxy-tree-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    try {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      this._setPhotoModalStatus(`已导出 ${tree.photos.length} 张照片的备份：${filename}`);
+    } catch {
+      this._setPhotoModalStatus('导出失败，请换用 Chrome / Safari 打开后再试');
+    }
+  }
+
+  /** 从备份文件恢复照片与祝福（同 id 不重复导入）。 */
+  async importTree(file) {
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (data?.app !== 'galaxy-christmas-tree' || !Array.isArray(data.photos)) {
+        this._setPhotoModalStatus('这不是本应用的备份文件');
+        return;
+      }
+      await this.photoStore?.init?.();
+      let restored = 0;
+      for (const photo of data.photos) {
+        if (this.experience.photoWall.items.length >= MAX_SHARE_PHOTOS) break;
+        if (!photo?.dataUrl || this.experience.photoWall.items.some((p) => p.id === photo.id)) continue;
+        const item = { id: photo.id || `import-${Date.now()}-${restored}`, dataUrl: photo.dataUrl };
+        await this.photoStore?.add(item);
+        this.experience.photoWall.addPhoto(item);
+        restored += 1;
+      }
+      if (data.greeting) {
+        this.savedGreeting = data.greeting;
+        this.greetingEl.textContent = data.greeting;
+        try {
+          localStorage.setItem(GREETING_STORAGE_KEY, data.greeting);
+        } catch {
+          /* 忽略 */
+        }
+      }
+      if (data.blessing?.lines?.length) {
+        this.blessing = data.blessing;
+        try {
+          localStorage.setItem(BLESSING_STORAGE_KEY, JSON.stringify(data.blessing));
+        } catch {
+          /* 忽略 */
+        }
+      }
+      if (data.themeId) {
+        this.experience.setTheme(data.themeId);
+        this.applyThemeUI(data.themeId);
+      }
+      this.refreshPhotoUI();
+      this._setPhotoModalStatus(`已恢复 ${restored} 张照片${data.greeting ? '与祝福语' : ''}`);
+      this._showToast?.(`备份已恢复 · ${restored} 张照片`, 3200);
+    } catch (error) {
+      this._setPhotoModalStatus(`恢复失败：${error.message}`);
+    }
+  }
+
   _storageHint() {
     const store = this.photoStore;
     if (!store) return '';
@@ -1013,6 +1089,15 @@ export class Controls {
     });
 
     this.btnPhotoUpload?.addEventListener('click', () => this.photoInput.click());
+    document.getElementById('btn-tree-export')?.addEventListener('click', () => this.exportTree());
+    document.getElementById('btn-tree-import')?.addEventListener('click', () => {
+      document.getElementById('tree-import-input')?.click();
+    });
+    document.getElementById('tree-import-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (file) await this.importTree(file);
+    });
     this.photoInput?.addEventListener('change', async (e) => {
       const files = Array.from(e.target.files || []);
       e.target.value = '';
